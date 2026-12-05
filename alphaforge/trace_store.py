@@ -438,4 +438,8 @@ def get_trace_store() -> TraceStore:
     backend = os.getenv("AF_TRACE_BACKEND", config.TRACE_BACKEND).lower()
     if backend == "dynamodb":
         return DynamoDBTraceStore()
+    if backend == "postgres":
+        from alphaforge.pg import PostgresTraceStore
+
+        return PostgresTraceStore()
     return LocalJsonTraceStore()

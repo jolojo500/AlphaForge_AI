@@ -173,3 +173,9 @@ Projet réalisé dans le cadre du Datathon PolyFinances 2026 :
 - **Track C — Produit, Interface & Déploiement AWS** : @rbhunjun22
 
 Pour le détail complet des formules mathématiques, des règles de vérification, de l'évaluation de l'Agent 2 et des résultats chiffrés sur les personas, veuillez consulter le document technique : **[docs/TECHNICAL.md](docs/TECHNICAL.md)**.
+
+---
+
+## Déploiement sans AWS (offres gratuites)
+
+La branche `deploy/free-tier` fait tourner la même application sur Render (conteneur), l'API Gemini (offre gratuite, chaîne de modèles de repli) et Supabase (Postgres, authentification). Chaque remplacement est un backend choisi par variable d'environnement ; le déploiement AWS reste intact. Voir [docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md).

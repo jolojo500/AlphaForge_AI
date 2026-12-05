@@ -19,6 +19,8 @@ def lookup_model_pricing(model_name: str) -> dict[str, float]:
     if model_name in config.BEDROCK_PRICING:
         return config.BEDROCK_PRICING[model_name]
     m_lower = model_name.lower()
+    if m_lower.startswith(("gemini", "gemma")):
+        return {"input_usd_per_1m": 0.0, "output_usd_per_1m": 0.0}  # Gemini API free tier
     if "opus" in m_lower:
         return config.BEDROCK_PRICING["global.anthropic.claude-opus-5-5"]
     if "haiku" in m_lower:

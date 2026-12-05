@@ -196,7 +196,11 @@ def get_dossier_store() -> UserDossierStore:
         else:
             backend = "s3"
 
-    if backend == "s3":
+    if backend == "postgres":
+        from alphaforge.pg import PostgresUserDossierStore
+
+        _global_dossier_store = PostgresUserDossierStore()
+    elif backend == "s3":
         try:
             _global_dossier_store = S3UserDossierStore()
         except Exception:

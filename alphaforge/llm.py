@@ -1,4 +1,4 @@
-"""Bedrock access for the LLM nodes (PRD 2, Models and AWS). Owned by Track B.
+"""LLM access for the agent nodes (PRD 2): Amazon Bedrock, or Gemini on the free-tier deployment.
 
 Credentials come from the standard AWS environment (env vars or AWS_PROFILE), never from code.
 Model ids and region come from `alphaforge.config`.
@@ -79,25 +79,46 @@ def llm_override(fn: Override) -> Iterator[None]:
         set_llm_override(previous)
 
 
+def provider() -> str:
+    return config.LLM_PROVIDER
+
+
+def model_chain(kind: ModelKind) -> list[str]:
+    """Model ids tried in order for `kind` (one id on Bedrock, a fallback chain on Gemini)."""
+    if kind not in ("main", "fast", "review"):
+        raise ValueError(f"unknown model kind {kind!r}; use 'main', 'fast' or 'review'")
+    if provider() == "gemini":
+        return {"main": config.GEMINI_MAIN, "fast": config.GEMINI_FAST, "review": config.GEMINI_REVIEW}[kind]
+    return [{"main": config.MODEL_MAIN, "fast": config.MODEL_FAST, "review": config.MODEL_REVIEW}[kind]]
+
+
 def model_id(kind: ModelKind) -> str:
-    if kind == "main":
-        return config.MODEL_MAIN
-    if kind == "fast":
-        return config.MODEL_FAST
-    if kind == "review":
-        return config.MODEL_REVIEW
-    raise ValueError(f"unknown model kind {kind!r}; use 'main', 'fast' or 'review'")
+    """The first-choice model id for `kind`."""
+    return model_chain(kind)[0]
 
 
 @lru_cache(maxsize=4)
 def get_llm(kind: ModelKind = "main"):
-    """A cached ChatBedrockConverse for `kind` ('main' = Sonnet, 'fast' = Haiku, 'review' = Opus)."""
+    """The cached chat model for `kind` on the configured provider (AF_LLM_PROVIDER)."""
+    return make_llm(kind)
+
+
+def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS):
+    """A new chat model for `kind` with its own output budget.
+
+    bedrock: ChatBedrockConverse ('main' = Sonnet, 'fast' = Haiku, 'review' = Opus).
+    gemini:  GeminiChat over the kind's fallback chain (free tier, see llm_gemini.py).
+    """
+    if provider() == "gemini":
+        from alphaforge.llm_gemini import GeminiChat
+
+        return GeminiChat(model_chain(kind), max_tokens=max_tokens)
     from langchain_aws import ChatBedrockConverse  # lazy: keeps imports cheap in unit tests
 
     return ChatBedrockConverse(
         model=model_id(kind),
         region_name=config.AWS_REGION,
-        max_tokens=MAX_OUTPUT_TOKENS,
+        max_tokens=max_tokens,
     )
 
 
@@ -162,7 +183,8 @@ def _call(llm: Any, messages: Messages, kind: str) -> str:
     usage = getattr(msg, "usage_metadata", None) or {}
     in_tok = int(usage.get("input_tokens", 0) or 0)
     out_tok = int(usage.get("output_tokens", 0) or 0)
-    mid = getattr(llm, "model_id", None) or getattr(llm, "model", None) or model_id(kind)
+    # the reply names the model that answered when the client walks a fallback chain
+    mid = getattr(msg, "model", None) or getattr(llm, "model_id", None) or getattr(llm, "model", None) or model_id(kind)
     log.info(
         "llm call model=%s kind=%s latency_ms=%d input_tokens=%s output_tokens=%s",
         mid,

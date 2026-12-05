@@ -37,4 +37,5 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 EXPOSE 8000
 
-CMD ["uvicorn", "alphaforge.api.server:app", "--host", "0.0.0.0", "--port", "8000"]
+# $PORT is set by the host (Render: 10000); 8000 otherwise (EC2 maps 80:8000).
+CMD ["sh", "-c", "uvicorn alphaforge.api.server:app --host 0.0.0.0 --port ${PORT:-8000}"]

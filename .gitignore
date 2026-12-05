@@ -25,3 +25,7 @@ data/cache/defillama/*
 !data/cache/defillama/snapshot.json
 !data/cache/defillama/.gitkeep
 
+
+# local env variants never go to git (only .env.example is tracked)
+.env.*
+!.env.example

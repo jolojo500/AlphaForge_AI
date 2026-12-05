@@ -1178,14 +1178,7 @@ def template_explanation(state: GraphState) -> dict:
 def _explain_llm():
     if llm._override is not None or os.getenv("AF_LLM_OFFLINE") == "1":
         return None
-    from langchain_aws import ChatBedrockConverse
-
-    from alphaforge import config
-    return ChatBedrockConverse(
-        model=llm.model_id("main"),
-        region_name=config.AWS_REGION,
-        max_tokens=6000,
-    )
+    return llm.make_llm("main", 6000)
 
 
 def generate_explanation(state: GraphState, llm_client=None) -> tuple[dict, bool]:

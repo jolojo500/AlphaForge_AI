@@ -28,6 +28,17 @@ try:
 except ImportError:
     pass
 
+# Corporate networks that re-sign TLS with a company CA: AF_OS_TRUSTSTORE=1 makes Python verify
+# certificates with the operating system's store (where that CA is installed) instead of the
+# bundled one. Verification stays on. Local development only; needs the `truststore` package.
+if os.getenv("AF_OS_TRUSTSTORE", "").strip().lower() in ("1", "on", "true"):
+    try:
+        import truststore
+
+        truststore.inject_into_ssl()
+    except ImportError:
+        pass
+
 STARTER_DIR = Path(
     os.getenv("AF_STARTER_DIR", REPO_ROOT / "Datathon2026" / "alphaforge_starter")
 )
@@ -40,6 +51,20 @@ AWS_REGION = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION", "us-east
 MODEL_MAIN = os.getenv("AF_MODEL_MAIN", "global.anthropic.claude-sonnet-5-5")
 MODEL_FAST = os.getenv("AF_MODEL_FAST", "global.anthropic.claude-haiku-5-5")
 MODEL_REVIEW = os.getenv("AF_MODEL_REVIEW", "global.anthropic.claude-opus-5-5")
+
+# LLM provider: "bedrock" (AWS deployment) or "gemini" (free-tier deployment, Google AI Studio
+# key). On Gemini each kind has a fallback chain: the free tier gives every model its own small
+# daily quota, so the next model is tried when one is exhausted (see alphaforge/llm_gemini.py).
+LLM_PROVIDER = os.getenv("AF_LLM_PROVIDER", "bedrock").strip().lower()
+
+
+def _chain(env: str, default: str) -> list[str]:
+    return [m.strip() for m in os.getenv(env, default).split(",") if m.strip()]
+
+
+GEMINI_MAIN = _chain("AF_GEMINI_MAIN", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite")
+GEMINI_FAST = _chain("AF_GEMINI_FAST", "gemini-3.5-flash-lite,gemini-3.6-flash")
+GEMINI_REVIEW = _chain("AF_GEMINI_REVIEW", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash")
 
 NEWS_MODE = os.getenv("AF_NEWS_MODE", "cache")  # cache | live
 TRACE_BACKEND = os.getenv("AF_TRACE_BACKEND", "local")  # local | dynamodb

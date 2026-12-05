@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from alphaforge import config
+from alphaforge import llm as llm_module
 from alphaforge.auth import (
     User,
     authenticate_user,
@@ -455,6 +456,10 @@ async def lifespan(_: FastAPI):
         target=_warm_provider_cache, daemon=True, name="af-cache-warm"
     ).start()
     yield
+    if os.getenv("AF_DATABASE_URL"):
+        from alphaforge.pg import close_pool
+
+        close_pool()
 
 
 app = FastAPI(
@@ -649,8 +654,13 @@ def _custom_persona(data: dict[str, Any], request_text: str) -> dict[str, Any]:
     }
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health() -> dict[str, Any]:
+    # The uptime monitor pings this route: it also keeps the free database from pausing.
+    if os.getenv("AF_DATABASE_URL"):
+        from alphaforge.pg import keep_alive
+
+        keep_alive()
     provider = get_provider()
     provider_name = getattr(provider, "name", "csv")
     fallback = getattr(provider, "fallback", False)
@@ -664,6 +674,7 @@ def health() -> dict[str, Any]:
         "data_provider": provider_name,
         "data_as_of": as_of_str,
         "fallback": fallback,
+        "llm_provider": llm_module.provider(),
     }
 
 
@@ -1171,8 +1182,8 @@ def review_run(
         "kyc_snapshot": kyc_snapshot,
         "scenarios": [s.model_dump() if hasattr(s, "model_dump") else s for s in scenarios],
         "model_ids": {
-            "main": os.getenv("AF_MODEL_MAIN", "global.anthropic.claude-sonnet-5-5"),
-            "fast": os.getenv("AF_MODEL_FAST", "global.anthropic.claude-haiku-5-5"),
+            "main": llm_module.model_id("main"),
+            "fast": llm_module.model_id("fast"),
         },
         "data_dates": {
             "as_of_date": str(state.as_of_date or dt.date.today()),

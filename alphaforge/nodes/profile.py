@@ -919,10 +919,10 @@ def build_profile(
             conflicts.append(c)
     if used_fallback:
         conflicts.append(
-            "Assumption: Connection with the AI model failed (offline mode or missing AWS credentials); "
+            "Assumption: the AI model was not available (offline mode, daily quota reached or missing credentials); "
             "analysis was completed using deterministic fallback rules and reference profile parameters."
             if language == "en"
-            else "Hypothèse : La connexion avec le modèle d'IA a échoué (mode hors-ligne ou identifiants AWS manquants) ; "
+            else "Hypothèse : le modèle d'IA n'était pas disponible (mode hors ligne, quota quotidien atteint ou identifiants manquants) ; "
             "l'analyse a été complétée à l'aide des règles déterministes de secours et des paramètres du profil de référence."
         )
     current_holdings = None

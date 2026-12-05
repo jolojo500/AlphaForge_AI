@@ -1,4 +1,8 @@
-"""Amazon Cognito authentication, JWT verification, and FastAPI dependencies (PRD C-14, #128)."""
+"""Authentication, JWT verification and FastAPI dependencies (PRD C-14, #128).
+
+Identity provider: Amazon Cognito (AWS deployment) or Supabase Auth (free-tier deployment),
+chosen with AF_AUTH_PROVIDER=cognito|supabase. AF_AUTH=off keeps the local dev mode.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +28,11 @@ COGNITO_USER_POOL_ID = os.getenv("AF_COGNITO_USER_POOL_ID", "us-east-1_XjxuVar8b
 COGNITO_CLIENT_ID = os.getenv("AF_COGNITO_CLIENT_ID", "9lreq61mqkf01s9h9h48gkcfe")
 COGNITO_REGION = os.getenv("AWS_REGION", "us-east-1")
 LOCAL_DEV_SECRET = "alphaforge-dev-secret-key-32bytes-long!"
+
+
+def auth_provider() -> str:
+    """cognito (default) or supabase."""
+    return os.getenv("AF_AUTH_PROVIDER", "cognito").strip().lower()
 
 security = HTTPBearer(auto_error=False)
 
@@ -142,6 +151,18 @@ def verify_token(token: str) -> User:
             groups=list(groups),
         )
 
+    if auth_provider() == "supabase":
+        from alphaforge import auth_supabase
+
+        try:
+            info = auth_supabase.user_from_claims(auth_supabase.verify(token))
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning("Token verification failed: %s", e)
+            raise HTTPException(status_code=401, detail=f"Jeton invalide ou expiré: {e}") from e
+        return User(**info)
+
     # When auth is enabled, verify signature via Cognito JWKS
     try:
         unverified_header = jwt.get_unverified_header(token)
@@ -225,6 +246,19 @@ def authenticate_user(username: str, password: str) -> dict[str, Any]:
             }
         raise HTTPException(status_code=401, detail="Identifiants invalides")
 
+    if auth_provider() == "supabase":
+        from alphaforge import auth_supabase
+
+        res = auth_supabase.sign_in(username, password)
+        user = User(**auth_supabase.user_from_claims(res["claims"]))
+        return {
+            "access_token": res["access_token"],
+            "id_token": res["access_token"],
+            "token_type": "Bearer",
+            "expires_in": res["expires_in"],
+            "user": user.model_dump(),
+        }
+
     # AWS Cognito InitiateAuth
     try:
         profile = os.getenv("AWS_PROFILE")
@@ -290,6 +324,13 @@ def register_user(username: str, password: str, email: str | None = None) -> dic
     if not is_auth_enabled():
         # Dev mode only: no group is ever granted at registration.
         return _dev_bundle(User(user_id=username, username=username, email=email or f"{username}@alphaforge.demo"))
+
+    if auth_provider() == "supabase":
+        from alphaforge import auth_supabase
+
+        # No group is ever granted at registration: `advisor` is set by an administrator.
+        auth_supabase.create_user(username, password, email)
+        return authenticate_user(username, password)
 
     profile = os.getenv("AWS_PROFILE")
     session = (

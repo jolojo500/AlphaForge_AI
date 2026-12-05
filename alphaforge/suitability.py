@@ -227,7 +227,11 @@ def get_suitability_store() -> SuitabilityStore:
         else:
             backend = "dynamodb"
 
-    if backend == "dynamodb":
+    if backend == "postgres":
+        from alphaforge.pg import PostgresSuitabilityStore
+
+        _global_suitability_store = PostgresSuitabilityStore()
+    elif backend == "dynamodb":
         try:
             _global_suitability_store = DynamoDBSuitabilityStore()
         except Exception:

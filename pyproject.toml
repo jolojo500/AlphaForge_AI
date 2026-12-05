@@ -21,10 +21,16 @@ dependencies = [
     "cryptography>=42.0.0",
     "python-dotenv>=1.0",
     "certifi>=2024.2.2",
+    "psycopg[binary,pool]>=3.2",
+    "langgraph-checkpoint-postgres>=2.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "truststore>=0.10.5",
+]
 
 [build-system]
 requires = ["hatchling"]

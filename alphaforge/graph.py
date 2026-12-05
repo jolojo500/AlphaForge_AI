@@ -129,6 +129,10 @@ def get_checkpointer(backend: str | None = None) -> BaseCheckpointSaver:
     so it can be turned off on its own); MemorySaver by default, for local runs and tests.
     """
     selected_backend = (backend or os.getenv("AF_CHECKPOINTER", "memory")).lower()
+    if selected_backend == "postgres":
+        from alphaforge.pg import make_checkpointer
+
+        return make_checkpointer(serde=_serde())
     if selected_backend == "dynamodb":
         import boto3
         from langgraph_checkpoint_aws import DynamoDBSaver

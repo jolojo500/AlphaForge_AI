@@ -305,7 +305,11 @@ def get_user_store() -> UserStore:
         else:
             backend = "dynamodb"
 
-    if backend == "dynamodb":
+    if backend == "postgres":
+        from alphaforge.pg import PostgresUserStore
+
+        _global_user_store = PostgresUserStore()
+    elif backend == "dynamodb":
         try:
             _global_user_store = DynamoDBUserStore()
         except Exception:

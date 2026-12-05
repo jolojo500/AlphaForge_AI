@@ -1,0 +1,68 @@
+# Render Blueprint: AlphaForge AI on free tiers (branch deploy/free-tier).
+# One Docker web service (FastAPI + the built React app). Secrets are entered in the Render
+# dashboard (sync: false) and never live in the repository. See docs/DEPLOY_FREE_TIER.md.
+services:
+  - type: web
+    name: alphaforge
+    runtime: docker
+    plan: free
+    region: oregon # next to the Supabase project (us-west-2)
+    branch: deploy/free-tier
+    dockerfilePath: ./infra/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # --- LLM: Gemini Developer API, free tier ---
+      - key: AF_LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AF_GEMINI_THINKING
+        value: low
+      # --- Supabase: Postgres (pooler string), Auth ---
+      - key: AF_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: AF_AUTH
+        value: "on"
+      - key: AF_AUTH_PROVIDER
+        value: supabase
+      # --- storage backends ---
+      - key: AF_TRACE_BACKEND
+        value: postgres
+      - key: AF_USERS_BACKEND
+        value: postgres
+      - key: AF_SUITABILITY_BACKEND
+        value: postgres
+      - key: AF_DOSSIER_BACKEND
+        value: postgres
+      - key: AF_CHECKPOINTER
+        value: postgres
+      - key: AF_DB_POOL_MAX
+        value: "3"
+      # --- data: frozen starter dataset and committed caches (no outbound data calls) ---
+      - key: AF_DATA_PROVIDER
+        value: csv
+      - key: AF_NEWS_MODE
+        value: cache
+      - key: AF_CRYPTO_CONTEXT
+        value: cache
+      - key: AF_DYNAMIC_INGESTION
+        value: "off"
+      # --- limits sized for 512 MB RAM and the Gemini free quota ---
+      - key: AF_MAX_CONCURRENT_RUNS
+        value: "1"
+      - key: AF_MAX_QUEUED_RUNS
+        value: "5"
+      - key: AF_DAILY_RUN_CAP
+        value: "60"
+      - key: AF_RATE_LIMIT_RUNS
+        value: "4"
+      - key: AF_RED_TEAM
+        value: "on"

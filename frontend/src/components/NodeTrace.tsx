@@ -61,6 +61,9 @@ export const NodeTrace: React.FC<NodeTraceProps> = ({ trace, isRunning, cost, se
   const totalLatencyMs = cost?.total_latency_ms ?? trace.reduce((sum, e) => sum + (e.latency_ms || 0), 0);
   const totalCalls = cost?.calls ?? trace.reduce((sum, e) => sum + (e.calls || (e.model ? 1 : 0)), 0);
   const totalCostCad = cost?.cost_cad ?? calculateEstimatedCad(trace);
+  // Free-tier deployment: every call went to a Gemini model on Google's free API tier.
+  const modelNames = cost?.models ? Object.keys(cost.models) : trace.map((e) => e.model || '').filter(Boolean);
+  const freeTier = modelNames.length > 0 && modelNames.every((m) => /^(gemini|gemma)/i.test(m));
 
   return (
     <Card className="bg-card border-border shadow-sm mb-6">
@@ -243,10 +246,12 @@ export const NodeTrace: React.FC<NodeTraceProps> = ({ trace, isRunning, cost, se
               {/* Assumption & Source URL Citation (PRD 2, O-6) */}
               <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 pt-1 border-t border-border/40">
                 <span>
-                  Estimation (hypothèse) : tarifs publics d'Anthropic au 2026-11-03, utilisés comme ordre de grandeur ; Amazon Bedrock facture ses propres tarifs. Conversion au dernier taux USD/CAD de la Banque du Canada.
+                  {freeTier
+                    ? "Modèles Gemini appelés par l'offre gratuite de l'API Google : aucun coût facturé. Les jetons et les durées sont mesurés ; des quotas quotidiens s'appliquent."
+                    : "Estimation (hypothèse) : tarifs publics d'Anthropic au 2026-11-03, utilisés comme ordre de grandeur ; Amazon Bedrock facture ses propres tarifs. Conversion au dernier taux USD/CAD de la Banque du Canada."}
                 </span>
                 <a
-                  href="https://platform.claude.com/docs/en/about-claude/pricing"
+                  href={freeTier ? 'https://ai.google.dev/gemini-api/docs/pricing' : 'https://platform.claude.com/docs/en/about-claude/pricing'}
                   target="_blank"
                   rel="noreferrer"
                   className="text-primary hover:underline inline-flex items-center gap-0.5"
