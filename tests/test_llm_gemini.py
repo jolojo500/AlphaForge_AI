@@ -51,17 +51,49 @@ def _chat(models, handler):
     return chat, seen
 
 
-def test_body_maps_roles_system_json_mode_and_thinking(monkeypatch):
-    monkeypatch.delenv("AF_GEMINI_THINKING", raising=False)
-    body = build_body([("system", "S"), ("human", "Q"), ("ai", "A"), ("human", "fix")], 4096, True)
+def test_body_maps_roles_system_json_mode_and_thinking():
+    body = build_body([("system", "S"), ("human", "Q"), ("ai", "A"), ("human", "fix")], 4096, True, "medium")
     assert body["systemInstruction"] == {"parts": [{"text": "S"}]}
     assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
     gen = body["generationConfig"]
     assert gen["responseMimeType"] == "application/json"
-    assert gen["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert gen["thinkingConfig"] == {"thinkingLevel": "medium"}
     assert gen["maxOutputTokens"] >= 12000  # thinking tokens count against the output budget
-    monkeypatch.setenv("AF_GEMINI_THINKING", "off")
-    assert "thinkingConfig" not in build_body([("human", "Q")], 4096, False)["generationConfig"]
+    for level in (None, "off", ""):
+        assert "thinkingConfig" not in build_body([("human", "Q")], 4096, False, level)["generationConfig"]
+
+
+def test_thinking_level_follows_the_kind_and_the_red_team_has_its_own(monkeypatch):
+    from alphaforge.nodes import red_team
+
+    monkeypatch.setattr(config, "LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(config, "GEMINI_THINKING", {"fast": "low", "main": "medium", "review": "high"})
+    monkeypatch.setattr(config, "GEMINI_THINKING_RED_TEAM", "high")
+    monkeypatch.delenv("AF_LLM_OFFLINE", raising=False)
+    assert llm.make_llm("fast").thinking == "low"
+    assert llm.make_llm("main").thinking == "medium"
+    assert llm.make_llm("main", thinking="high").thinking == "high"
+    assert red_team._client("main").thinking == "high"
+    with llm.llm_override(lambda messages, kind: "{}"):
+        assert red_team._client("main") is None  # canned replies keep working
+    monkeypatch.setattr(config, "LLM_PROVIDER", "bedrock")
+    assert red_team._client("main") is None  # Bedrock path unchanged
+
+
+def test_a_model_that_refuses_the_thinking_level_is_asked_again_without_it():
+    bodies = []
+
+    def handler(model, request):
+        body = json.loads(request.content)
+        bodies.append("thinkingConfig" in body["generationConfig"])
+        if "thinkingConfig" in body["generationConfig"]:
+            return 400, {"error": {"message": "Thinking level high is not supported by this model."}}
+        return 200, OK
+
+    chat, seen = _chat(["a"], handler)
+    chat.thinking = "high"
+    assert chat.invoke([("human", "Q")]).model == "a"
+    assert bodies == [True, False] and seen == ["a", "a"]
 
 
 def test_reply_skips_thought_parts_and_counts_thinking_tokens():

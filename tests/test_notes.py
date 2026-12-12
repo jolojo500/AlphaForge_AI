@@ -114,3 +114,41 @@ def test_live_notes_cite_evidence(base):
     out = draft_notes(scenarios, ev, p)
     assert sum(sc.notes != o.notes for sc, o in zip(out, scenarios, strict=True)) >= 2
     assert all("[EP" in n for sc in out for n in sc.notes if sc.notes != [f"Scénario {sc.name} [stub]."])
+
+
+# --- free-tier deployment: a small model sometimes writes an evidence id in place of its value
+
+
+def _ev(eid, metric, value):
+    import datetime as dt
+
+    from alphaforge.state import Evidence
+
+    return Evidence(id=eid, value={"metric": metric, "scenario": "profile_baseline", "value": value},
+                    source="test", date=dt.date(2026, 11, 12), method="test")
+
+
+def test_an_evidence_id_standing_for_a_value_is_replaced_by_the_value():
+    from alphaforge.nodes.notes import Note, _render, repair_placeholders
+
+    evidence = {"EP16": _ev("EP16", "max_drawdown", -0.058), "EP14": _ev("EP14", "sector_concentration_hhi", 0.16)}
+    fixed = repair_placeholders(Note(claim="La baisse maximale historique enregistrée est de EP16.", evidence=[]), evidence)
+    assert fixed.claim == "La baisse maximale historique enregistrée est de -5,8 %."
+    assert fixed.evidence == ["EP16"]
+    assert _render(fixed) == "La baisse maximale historique enregistrée est de -5,8 %. [EP16]"
+    hhi = repair_placeholders(Note(claim="Concentration sectorielle : EP14", evidence=["EP14"]), evidence)
+    assert hhi.claim == "Concentration sectorielle : 0,16" and hhi.evidence == ["EP14"]
+
+
+def test_citations_and_ids_that_follow_a_number_are_left_alone():
+    from alphaforge.nodes.notes import Note, repair_placeholders
+
+    evidence = {"EP16": _ev("EP16", "max_drawdown", -0.058)}
+    for claim in (
+        "La baisse maximale est de -5,8 % [EP16].",
+        "La baisse maximale est de -5,8 % (EP16).",
+        "La baisse maximale est de -5,8 % EP16.",
+        "Voir EP99 pour une preuve inconnue : EP99",
+    ):
+        note = Note(claim=claim, evidence=["EP16"])
+        assert repair_placeholders(note, evidence) is note

@@ -66,6 +66,18 @@ GEMINI_MAIN = _chain("AF_GEMINI_MAIN", "gemini-4-hydrogen,gemini-3.8-flash,gemin
 GEMINI_FAST = _chain("AF_GEMINI_FAST", "gemini-3.5-flash-lite,gemini-3.6-flash")
 GEMINI_REVIEW = _chain("AF_GEMINI_REVIEW", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash")
 
+# Thinking level per kind (low | medium | high | off). Quality comes first on this deployment:
+# the agents reason at medium, the red team and the review pass at high, and only the small
+# classification and note calls stay at low. AF_GEMINI_THINKING, when set, applies to every kind
+# that has no variable of its own.
+_THINK_ALL = os.getenv("AF_GEMINI_THINKING", "").strip().lower()
+GEMINI_THINKING: dict[str, str] = {
+    "fast": os.getenv("AF_GEMINI_THINKING_FAST", _THINK_ALL or "low").strip().lower(),
+    "main": os.getenv("AF_GEMINI_THINKING_MAIN", _THINK_ALL or "medium").strip().lower(),
+    "review": os.getenv("AF_GEMINI_THINKING_REVIEW", _THINK_ALL or "high").strip().lower(),
+}
+GEMINI_THINKING_RED_TEAM = os.getenv("AF_GEMINI_THINKING_RED_TEAM", _THINK_ALL or "high").strip().lower()
+
 NEWS_MODE = os.getenv("AF_NEWS_MODE", "cache")  # cache | live
 TRACE_BACKEND = os.getenv("AF_TRACE_BACKEND", "local")  # local | dynamodb
 S3_BUCKET = os.getenv("AF_S3_BUCKET") or None

@@ -12,6 +12,7 @@ Any model failure falls back silently to the templates.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 
 from pydantic import BaseModel, Field
@@ -106,6 +107,38 @@ def _prompt(scenarios: Sequence[Scenario], evidence: Mapping[str, Evidence], pro
     return "\n".join(lines)
 
 
+_CITATION_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+# words after which a number is expected: an evidence id found there stands for its value
+_VALUE_LEAD_RE = re.compile(r"(?:\b(?:de|à|a|est|soit|atteint|vaut|of|is|at|to|reaches|was)|d'|d’|[:=])\s*$", re.IGNORECASE)
+
+
+def repair_placeholders(note: Note, evidence: Mapping[str, Evidence]) -> Note:
+    """A small model sometimes writes an evidence id where the value belongs ("la baisse maximale
+    est de EP16"). The id is replaced by that evidence's value, formatted exactly as in the prompt,
+    and moves to the citation list. Ids inside [..] or (..) are citations and are left alone."""
+    added: list[str] = []
+
+    def fill(segment: str) -> str:
+        out, last = [], 0
+        for m in EID_RE.finditer(segment):
+            ev = evidence.get(m.group(0))
+            if ev is not None and numeric(ev) is not None and _VALUE_LEAD_RE.search(segment[: m.start()]):
+                out += [segment[last : m.start()], _fmt(ev)]
+                added.append(m.group(0))
+                last = m.end()
+        out.append(segment[last:])
+        return "".join(out)
+
+    parts, last = [], 0
+    for m in _CITATION_RE.finditer(note.claim):
+        parts += [fill(note.claim[last : m.start()]), m.group(0)]
+        last = m.end()
+    parts.append(fill(note.claim[last:]))
+    if not added:
+        return note
+    return Note(claim="".join(parts), evidence=list(dict.fromkeys([*note.evidence, *added])))
+
+
 def _valid(notes: list[Note], allowed: set[str], evidence: Mapping[str, Evidence], context: list[float]) -> bool:
     if not notes or len(notes) > MAX_NOTES_PER_SCENARIO:
         return False
@@ -159,7 +192,7 @@ def _draft_scenarios(
         context.append(float(profile.requested_idea["weight"]))
     result = []
     for sc in scenarios:
-        notes: list[Note] = getattr(out, sc.name, [])
+        notes: list[Note] = [repair_placeholders(n, evidence) for n in getattr(out, sc.name, [])]
         allowed = {e for e in sc.metrics.values() if e in evidence}
         if _valid(notes, allowed, evidence, context):
             sc = sc.model_copy(update={"notes": [_render(n) for n in notes]})
@@ -196,7 +229,7 @@ def _draft_single(
             system=sys,
             llm=llm_client,
         )
-        notes: list[Note] = out.notes or getattr(out, sc.name, [])
+        notes: list[Note] = [repair_placeholders(n, evidence) for n in (out.notes or getattr(out, sc.name, []))]
     except llm.LLMError:
         return sc.notes
 

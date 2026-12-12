@@ -9,7 +9,6 @@ so the run still ends with a verifiable explanation.
 """
 from __future__ import annotations
 
-import os
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -1176,9 +1175,7 @@ def template_explanation(state: GraphState) -> dict:
 
 # ----------------------------------------------------------------------- node
 def _explain_llm():
-    if llm._override is not None or os.getenv("AF_LLM_OFFLINE") == "1":
-        return None
-    return llm.make_llm("main", 6000)
+    return llm.node_llm("main", max_tokens=6000)
 
 
 def generate_explanation(state: GraphState, llm_client=None) -> tuple[dict, bool]:

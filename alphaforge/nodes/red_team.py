@@ -168,6 +168,14 @@ def clean_objections(review: Review, state: GraphState, first_pass: bool) -> lis
     return out
 
 
+def _client(kind: str):
+    """On Gemini the critique gets its own, deeper thinking level (AF_GEMINI_THINKING_RED_TEAM):
+    it is the step where the smaller model was weakest. None elsewhere: the default client."""
+    if llm.provider() != "gemini":
+        return None
+    return llm.node_llm(kind, thinking=config.GEMINI_THINKING_RED_TEAM)  # type: ignore[arg-type]
+
+
 @traced("red_team")
 def red_team_node(state: GraphState) -> dict:
     lang = getattr(state.profile, "language", None) or getattr(state, "language", "fr")
@@ -193,7 +201,7 @@ def red_team_node(state: GraphState) -> dict:
 
     if n == 0:
         try:
-            review = llm.call_json(_prompt(state, language=lang), Review, kind="main", system=sys)
+            review = llm.call_json(_prompt(state, language=lang), Review, kind="main", system=sys, llm=_client("main"))
         except llm.LLMError:
             return {
                 **update,
@@ -250,7 +258,7 @@ def red_team_node(state: GraphState) -> dict:
     if n == 1:
         # Re-check with Sonnet on the rebuilt scenarios (AF_RED_TEAM_RECHECK=on)
         try:
-            review = llm.call_json(_prompt(state, language=lang), Review, kind="main", system=sys)
+            review = llm.call_json(_prompt(state, language=lang), Review, kind="main", system=sys, llm=_client("main"))
             objections = clean_objections(review, state, first_pass=True)
             blocking = sum(o["severity"] == "blocking" for o in objections)
         except llm.LLMError:
@@ -266,7 +274,7 @@ def red_team_node(state: GraphState) -> dict:
         if blocking:
             # Sonnet returned a blocking objection twice -> Opus decides (tie-break)
             try:
-                opus_review = llm.call_json(_prompt(state, language=lang), Review, kind="review", system=sys)
+                opus_review = llm.call_json(_prompt(state, language=lang), Review, kind="review", system=sys, llm=_client("review"))
                 opus_objections = clean_objections(opus_review, state, first_pass=False)
             except llm.LLMError:
                 opus_objections = [{**o, "severity": "warning"} for o in objections]

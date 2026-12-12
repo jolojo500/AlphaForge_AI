@@ -103,7 +103,7 @@ def get_llm(kind: ModelKind = "main"):
     return make_llm(kind)
 
 
-def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS):
+def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS, thinking: str | None = None):
     """A new chat model for `kind` with its own output budget.
 
     bedrock: ChatBedrockConverse ('main' = Sonnet, 'fast' = Haiku, 'review' = Opus).
@@ -112,7 +112,9 @@ def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS):
     if provider() == "gemini":
         from alphaforge.llm_gemini import GeminiChat
 
-        return GeminiChat(model_chain(kind), max_tokens=max_tokens)
+        return GeminiChat(
+            model_chain(kind), max_tokens=max_tokens, thinking=thinking or config.GEMINI_THINKING.get(kind, "low")
+        )
     from langchain_aws import ChatBedrockConverse  # lazy: keeps imports cheap in unit tests
 
     return ChatBedrockConverse(
@@ -120,6 +122,14 @@ def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS):
         region_name=config.AWS_REGION,
         max_tokens=max_tokens,
     )
+
+
+def node_llm(kind: ModelKind = "main", *, max_tokens: int = MAX_OUTPUT_TOKENS, thinking: str | None = None):
+    """A client of its own for a node (own output budget or thinking level), or None when calls
+    are routed to an override or disabled, so `call_json(llm=None)` keeps its usual behaviour."""
+    if _override is not None or os.getenv("AF_LLM_OFFLINE") == "1":
+        return None
+    return make_llm(kind, max_tokens, thinking)
 
 
 def _text_of(message: Any) -> str:

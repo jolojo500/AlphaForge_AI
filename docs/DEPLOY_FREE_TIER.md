@@ -33,10 +33,34 @@ nodes fall back to their deterministic text (the same path as `AF_LLM_OFFLINE=1`
 verifier still checks every number. The three demo personas also open as saved replays, which
 make no model call at all.
 
-Settings: `AF_GEMINI_MAIN`, `AF_GEMINI_FAST`, `AF_GEMINI_REVIEW` (comma-separated chains),
-`AF_GEMINI_THINKING` (`low` by default: with the default level a 17K-token explanation prompt
-took over two minutes; `medium`, `high` or `off` are accepted). Measured on the Robert + TSLA
-request: 107 s end to end, verifier passed at the first attempt.
+Settings: `AF_GEMINI_MAIN`, `AF_GEMINI_FAST`, `AF_GEMINI_REVIEW` (comma-separated chains) and a
+thinking level per step (`low`, `medium`, `high`, `off`): `AF_GEMINI_THINKING_MAIN=medium` for
+the agents, `AF_GEMINI_THINKING_RED_TEAM=high` for the critique, `AF_GEMINI_THINKING_FAST=low`
+for classification and notes. The request timeout is 300 s, so a slow answer is kept rather
+than thrown away with its daily request.
+
+Measured on the Robert + TSLA request against the run recorded on Claude (Bedrock):
+
+| | Claude Sonnet 5.5 | Gemini, all steps `low` | Gemini, `medium` / red team `high` |
+|---|---|---|---|
+| Verifier | passed | passed | passed |
+| Most coherent scenario | profile_baseline | profile_baseline | profile_baseline |
+| Evidence cited in the explanation | 26 | 19 | 24 |
+| Percentages quoted | 18 | 10 | 16 |
+| Red-team objections | 3 (bond-fund overlap found) | 2 (generic) | 4 (bond-fund overlap found) |
+| Duration | – | 45 to 177 s | 51 s |
+
+One run on each side: an indication, not a benchmark.
+
+Scenario notes are written by the smallest model. When it writes an evidence id where the value
+belongs ("la baisse maximale est de EP16"), `repair_placeholders` in `nodes/notes.py` puts the
+value of that evidence in its place and cites the id; the usual number check then applies.
+
+**Grounding with Google Search is not available on the free tier**: the same request that
+returns 200 without tools returns 429 (quota 0) with `google_search` on every model tried.
+Live web search would need a billed Gemini project or a Tavily key (`AF_NEWS_MODE=live`).
+With the frozen dataset (analysis date 2026-11-12) it would add little anyway: anything
+published after that date is discarded by the as-of rule.
 
 Prompts are sent to Google's free tier, whose terms allow use of the data to improve their
 products. The application only handles fictional profiles; do not enter real client data.

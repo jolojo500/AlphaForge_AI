@@ -18,7 +18,12 @@ services:
         value: gemini
       - key: GEMINI_API_KEY
         sync: false
-      - key: AF_GEMINI_THINKING
+      # thinking level per step: quality first (see docs/DEPLOY_FREE_TIER.md)
+      - key: AF_GEMINI_THINKING_MAIN
+        value: medium
+      - key: AF_GEMINI_THINKING_RED_TEAM
+        value: high
+      - key: AF_GEMINI_THINKING_FAST
         value: low
       # --- Supabase: Postgres (pooler string), Auth ---
       - key: AF_DATABASE_URL

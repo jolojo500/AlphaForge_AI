@@ -25,7 +25,7 @@ import httpx
 log = logging.getLogger("alphaforge.llm.gemini")
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_TIMEOUT_S = 180.0
+DEFAULT_TIMEOUT_S = 300.0  # a slow answer is kept: a timeout would waste a daily request
 # Thinking tokens count against the output budget on the current models, so the budget is
 # kept well above the size of our largest JSON reply.
 MIN_OUTPUT_TOKENS = 12000
@@ -108,7 +108,9 @@ def quota_status(models: list[str]) -> dict[str, int]:
         return {m: max(0, int(_cooldown_until.get(m, 0.0) - now)) for m in models}
 
 
-def build_body(messages: list[tuple[str, str]], max_tokens: int, json_mode: bool) -> dict[str, Any]:
+def build_body(
+    messages: list[tuple[str, str]], max_tokens: int, json_mode: bool, thinking: str | None = "low"
+) -> dict[str, Any]:
     system = "\n\n".join(text for role, text in messages if role == "system")
     contents = [
         {"role": "model" if role in ("ai", "assistant", "model") else "user", "parts": [{"text": text}]}
@@ -118,9 +120,8 @@ def build_body(messages: list[tuple[str, str]], max_tokens: int, json_mode: bool
     config: dict[str, Any] = {"maxOutputTokens": max(int(max_tokens), MIN_OUTPUT_TOKENS)}
     if json_mode:
         config["responseMimeType"] = "application/json"
-    # The agents read evidence and write short JSON: deep thinking only adds latency (a 17K-token
-    # explanation prompt took over 2 minutes at the default level). "off" omits the field.
-    level = os.getenv("AF_GEMINI_THINKING", "low").strip().lower()
+    # Thinking level chosen per kind in alphaforge.config (None or "off" leaves the model default).
+    level = (thinking or "").strip().lower()
     if level and level != "off":
         config["thinkingConfig"] = {"thinkingLevel": level}
     body: dict[str, Any] = {"contents": contents, "generationConfig": config}
@@ -161,6 +162,7 @@ class GeminiChat:
         key: str | None = None,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         json_mode: bool = True,
+        thinking: str | None = "low",
         client: httpx.Client | None = None,
     ) -> None:
         if not models:
@@ -169,6 +171,7 @@ class GeminiChat:
         self.model = self.models[0]
         self.max_tokens = max_tokens
         self.json_mode = json_mode
+        self.thinking = thinking
         self._key = key
         self._client = client or httpx.Client(timeout=timeout_s)
 
@@ -176,7 +179,7 @@ class GeminiChat:
         key = self._key or api_key()
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        body = build_body(messages, self.max_tokens, self.json_mode)
+        body = build_body(messages, self.max_tokens, self.json_mode, self.thinking)
         last = "every model is cooling down"
         for model in self.models:
             if _cooling(model):
@@ -204,6 +207,14 @@ class GeminiChat:
                 last = f"{model}: HTTP {resp.status_code}"
                 log.warning("gemini %s -> HTTP %d, skipped for %ds (%s)", model, resp.status_code, int(wait), message)
                 continue
+            if resp.status_code == 400 and "thinkingConfig" in body["generationConfig"] and "think" in message.lower():
+                # this model does not take the requested thinking level: once more with its default
+                plain = build_body(messages, self.max_tokens, self.json_mode, None)
+                retry = self._client.post(
+                    f"{API_ROOT}/models/{model}:generateContent", headers={"x-goog-api-key": key}, json=plain
+                )
+                if retry.status_code == 200:
+                    return parse_reply(retry.json(), model)
             # 400 (bad request), 401/403 (key): the next model would fail the same way
             raise RuntimeError(f"Gemini {model} refused the request: HTTP {resp.status_code} {message}")
         raise QuotaExhausted(f"no Gemini model available ({last})")
