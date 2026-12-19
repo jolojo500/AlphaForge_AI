@@ -97,8 +97,9 @@ To give someone the advisor role: Supabase dashboard → Authentication → the 
 ## 3. Render
 
 1. New → Blueprint → select the repository; Render reads `render.yaml`.
-2. Enter the five secrets it asks for: `GEMINI_API_KEY`, `AF_DATABASE_URL`, `SUPABASE_URL`,
-   `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`.
+2. Enter the secrets it asks for: `GEMINI_API_KEY`, `AF_DATABASE_URL`, `SUPABASE_URL`,
+   `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and for live news `FINNHUB_API_KEY` and
+   `TAVILY_API_KEY` (both have a free tier; leave them empty to stay on the committed cache).
 3. Deploy. The container listens on `$PORT`; `/health` is the health check.
 
 The free instance has 512 MB of memory and sleeps after 15 minutes without traffic (about a
@@ -126,9 +127,16 @@ verified with the operating system's store; verification is never disabled).
 - Answers are written by Gemini, not Claude. The prompts were written for Claude; the
   verifier (numbers, evidence ids, wording) applies unchanged, and the template fallback
   guarantees a verified answer when the model fails it twice.
-- Prices are the frozen starter dataset (to 2026-11-12) and news comes from the committed
-  cache. Live Yahoo, Finnhub and Tavily calls are off: free hosts are rate limited by Yahoo and
-  no API key is needed this way.
-- Dynamic ingestion of outside tickers is off (`AF_DYNAMIC_INGESTION=off`).
+- Data is live as on AWS (`render.yaml`): Yahoo prices, Finnhub news, Tavily search, DefiLlama
+  crypto context, and ingestion of outside tickers. Each falls back on its own: prices to the
+  frozen starter dataset (`/health` then shows `"fallback": true`), news and crypto to the
+  committed cache. Ingested tickers live in SQLite on the instance's disk, which a free host
+  resets at each restart: they are downloaded again on demand.
+- In live mode the model chooses Agent 2's lookups and the press articles are classified in
+  one batched call per 20 articles (one call per article ran past the free per-minute quota).
+  Measured on a MSFT request: 251 articles fetched, 40 read, 12 kept, 3 small-model calls.
+- The free Gemini tier answers 503 "high demand" at busy hours. A short pause is waited out
+  (up to 150 s per call) and the next model of the chain is used, so a run can take several
+  minutes and its explanation can come from a smaller model. The verifier applies either way.
 - The cost line of a run shows 0: the free tier is not billed. Tokens and latency are still
   recorded per node.

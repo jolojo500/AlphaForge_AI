@@ -47,6 +47,17 @@ class Classification(BaseModel):
     material: bool
 
 
+class BatchItem(Classification):
+    index: int
+
+
+class BatchClassification(BaseModel):
+    items: list[BatchItem] = []
+
+
+BATCH_SIZE = 20  # news items classified per model call on providers with a small request quota
+
+
 class Action(BaseModel):
     action: Literal["news", "search", "holdings", "done"]
     ticker: str | None = None
@@ -244,13 +255,34 @@ def filing_id(item: NewsItem) -> str | None:
     return m.group(1).replace("-", "") if m else None
 
 
+_TRACKING_PARAMS = frozenset({
+    "fbclid", "gclid", "msclkid", "mc_cid", "mc_eid", "ref", "ref_src", "cmpid", "ncid",
+    "guccounter", "guce_referrer", "guce_referrer_sig", "source", "src", "soc_src", "soc_trk", "tsrc",
+})
+
+
+def _canonical_url(url: str) -> str:
+    """The URL without fragment or tracking parameters. Other query parameters stay: some
+    providers identify the article with one (Finnhub: finnhub.io/api/news?id=...), and dropping
+    the whole query made every such article a duplicate of the first."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+
+    parts = urlsplit(url.strip())
+    query = sorted(
+        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in _TRACKING_PARAMS and not k.lower().startswith("utm_")
+    )
+    base = f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/").lower()
+    return f"{base}?{urlencode(query)}" if query else base
+
+
 def _dedup_key(item: NewsItem) -> str:
-    """Filing/accession id when there is one, else the URL without query string or fragment."""
+    """Filing/accession id when there is one, else the URL without tracking parameters."""
     acc = filing_id(item)
     if acc:
         return f"accession:{acc}"
     if item.url:
-        return re.sub(r"[?#].*$", "", item.url.strip()).rstrip("/").lower()
+        return _canonical_url(item.url)
     return f"{item.provider}:{item.ticker}:{item.headline}"
 
 
@@ -307,7 +339,49 @@ def is_rule_confident(item: NewsItem) -> bool:
     return bool(_OFFTOPIC.search(text))
 
 
+def classify_batch(items: list[NewsItem], llm_client=None) -> list[tuple[NewsItem, Classification, str]]:
+    """Classify the items with one model call per BATCH_SIZE instead of one call each.
+
+    Used on Gemini's free tier, where one call per article (up to 40, eight at a time) runs past
+    the per-minute limit and spills onto the models with 20 requests a day. Filings and
+    off-topic items still go through the rules; an item the model skips or a failed call falls
+    back to the rules as well, so the result always covers every item.
+    """
+    out: dict[int, tuple[NewsItem, Classification, str]] = {}
+    pending: list[tuple[int, NewsItem]] = []
+    for n, item in enumerate(items):
+        if is_rule_confident(item):
+            out[n] = (item, heuristic_classify(item), "rules")
+        else:
+            pending.append((n, item))
+    system = _CLASSIFY_SYSTEM.replace("You classify one news item", "You classify each numbered news item") + (
+        " Return one entry per item in `items`, with `index` set to the item's number."
+    )
+    for start in range(0, len(pending), BATCH_SIZE):
+        chunk = pending[start : start + BATCH_SIZE]
+        prompt = "\n\n".join(
+            f"[{n}] Focus asset: {item.ticker or 'general market'}\nPublisher: {item.source}\n"
+            f"Headline: {item.headline}\nSummary: {item.summary[:300]}"
+            for n, item in chunk
+        )
+        try:
+            reply = llm.call_json(prompt, BatchClassification, kind="fast", system=system, llm=llm_client)
+            by_index = {e.index: e for e in reply.items}
+        except llm.LLMError:
+            by_index = {}
+        for n, item in chunk:
+            entry = by_index.get(n)
+            if entry is None:
+                out[n] = (item, heuristic_classify(item), "rules")
+            else:
+                out[n] = (item, Classification(**entry.model_dump(exclude={"index"})), "llm")
+    return [out[n] for n in range(len(items))]
+
+
 def classify_all(items: list[NewsItem], llm_client=None) -> list[tuple[NewsItem, Classification, str]]:
+    if llm_client is None and llm._override is None and llm.provider() == "gemini":
+        return classify_batch(items)
+
     def one(i: NewsItem):
         if is_rule_confident(i) and llm_client is None and llm._override is None:
             return i, heuristic_classify(i), "rules"

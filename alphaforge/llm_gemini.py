@@ -29,6 +29,11 @@ DEFAULT_TIMEOUT_S = 300.0  # a slow answer is kept: a timeout would waste a dail
 # Thinking tokens count against the output budget on the current models, so the budget is
 # kept well above the size of our largest JSON reply.
 MIN_OUTPUT_TOKENS = 12000
+# When every model of the chain is pausing for a short reason (503 overload, per-minute limit),
+# the call waits for the soonest one instead of failing, up to MAX_WAIT_S in total. A pause
+# longer than SHORT_PAUSE_S is a daily quota: no point waiting, the caller falls back.
+SHORT_PAUSE_S = 75.0
+MAX_WAIT_S = float(os.getenv("AF_GEMINI_MAX_WAIT_S", "150"))
 
 _cooldown_until: dict[str, float] = {}
 _lock = threading.Lock()
@@ -93,6 +98,14 @@ def _set_cooldown(model: str, seconds: float) -> None:
 def _cooling(model: str) -> bool:
     with _lock:
         return _cooldown_until.get(model, 0.0) > time.time()
+
+
+def _soonest_available(models: list[str]) -> float | None:
+    """Seconds until the first cooling model of `models` is tried again (None if none is cooling)."""
+    now = time.time()
+    with _lock:
+        waits = [_cooldown_until[m] - now for m in models if _cooldown_until.get(m, 0.0) > now]
+    return min(waits) if waits else None
 
 
 def reset_cooldowns() -> None:
@@ -180,6 +193,20 @@ class GeminiChat:
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set")
         body = build_body(messages, self.max_tokens, self.json_mode, self.thinking)
+        waited = 0.0
+        while True:
+            try:
+                return self._try_chain(body, messages, key)
+            except QuotaExhausted:
+                pause = _soonest_available(self.models)
+                if pause is None or pause > SHORT_PAUSE_S or waited + pause > MAX_WAIT_S:
+                    raise
+                log.warning("gemini: every model is pausing, waiting %.0fs before another try", pause)
+                time.sleep(pause + 0.5)
+                waited += pause + 0.5
+
+    def _try_chain(self, body: dict[str, Any], messages: list[tuple[str, str]], key: str) -> GeminiReply:
+        """One pass over the chain, skipping the models that are cooling down."""
         last = "every model is cooling down"
         for model in self.models:
             if _cooling(model):

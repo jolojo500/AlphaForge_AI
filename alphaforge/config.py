@@ -63,7 +63,11 @@ def _chain(env: str, default: str) -> list[str]:
 
 
 GEMINI_MAIN = _chain("AF_GEMINI_MAIN", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite")
-GEMINI_FAST = _chain("AF_GEMINI_FAST", "gemini-3.5-flash-lite,gemini-3.6-flash")
+# fast = the 500-requests-a-day model only: small calls must not eat the quota of the agents'
+# models (a short overload is waited out; beyond that the node falls back to its rules)
+GEMINI_FAST = _chain("AF_GEMINI_FAST", "gemini-3.5-flash-lite")
+# request timeout per kind, in seconds: small calls fail fast, long answers are never cut
+GEMINI_TIMEOUT_S: dict[str, float] = {"fast": 60.0, "main": 300.0, "review": 300.0}
 GEMINI_REVIEW = _chain("AF_GEMINI_REVIEW", "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash")
 
 # Thinking level per kind (low | medium | high | off). Quality comes first on this deployment:

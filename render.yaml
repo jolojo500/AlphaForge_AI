@@ -51,15 +51,20 @@ services:
         value: postgres
       - key: AF_DB_POOL_MAX
         value: "3"
-      # --- data: frozen starter dataset and committed caches (no outbound data calls) ---
+      # --- data: everything live, as on the AWS deployment. Each source falls back on its own
+      #     (prices to the frozen CSVs, news and crypto to the committed cache) if it is refused.
       - key: AF_DATA_PROVIDER
-        value: csv
+        value: yfinance
       - key: AF_NEWS_MODE
-        value: cache
+        value: live
+      - key: FINNHUB_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
       - key: AF_CRYPTO_CONTEXT
-        value: cache
+        value: live
       - key: AF_DYNAMIC_INGESTION
-        value: "off"
+        value: "on"
       # --- limits sized for 512 MB RAM and the Gemini free quota ---
       - key: AF_MAX_CONCURRENT_RUNS
         value: "1"

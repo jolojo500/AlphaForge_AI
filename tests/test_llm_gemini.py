@@ -184,3 +184,40 @@ def test_gemini_runs_are_priced_at_zero_and_bedrock_stays_default(monkeypatch):
     assert lookup_model_pricing("gemini-4-hydrogen") == {"input_usd_per_1m": 0.0, "output_usd_per_1m": 0.0}
     monkeypatch.setattr(config, "LLM_PROVIDER", "bedrock")
     assert llm.model_chain("main") == [config.MODEL_MAIN]
+
+
+def test_a_short_overload_on_every_model_is_waited_out_not_failed(monkeypatch):
+    """503 on the whole chain used to turn the run into template text. The call now waits for
+    the soonest model and tries again."""
+    slept = []
+    monkeypatch.setattr(llm_gemini.time, "sleep", lambda s: (slept.append(s), llm_gemini.reset_cooldowns()))
+    state = {"round": 0}
+
+    def handler(model, request):
+        if state["round"] < 2:  # both models overloaded on the first pass
+            state["round"] += 1
+            return 503, {"error": {"message": "high demand"}}
+        return 200, OK
+
+    chat, seen = _chat(["a", "b"], handler)
+    assert chat.invoke([("human", "Q")]).model == "a"
+    assert seen == ["a", "b", "a"] and len(slept) == 1 and 25 <= slept[0] <= 31
+
+
+def test_a_daily_quota_is_never_waited_for(monkeypatch):
+    slept = []
+    monkeypatch.setattr(llm_gemini.time, "sleep", lambda s: slept.append(s))
+    chat, _ = _chat(["a", "b"], lambda m, r: (429, PER_DAY))
+    with pytest.raises(QuotaExhausted):
+        chat.invoke([("human", "Q")])
+    assert slept == []
+
+
+def test_waiting_is_bounded(monkeypatch):
+    slept = []
+    monkeypatch.setattr(llm_gemini.time, "sleep", lambda s: (slept.append(s), llm_gemini.reset_cooldowns()))
+    monkeypatch.setattr(llm_gemini, "MAX_WAIT_S", 70.0)
+    chat, _ = _chat(["a"], lambda m, r: (503, {"error": {"message": "high demand"}}))
+    with pytest.raises(QuotaExhausted):
+        chat.invoke([("human", "Q")])
+    assert len(slept) == 2  # 30 s + 30 s, a third wait would pass the limit

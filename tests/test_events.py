@@ -329,3 +329,64 @@ def test_sec_filings_with_the_same_title_on_different_dates_are_both_kept():
     assert len(kept) == 2  # one per date: the same-day pair collapses, the quarters do not
     assert [i.published_date for i in kept] == [q2.published_date, q1.published_date]
     assert kept[1].url == q1.url
+
+
+def test_articles_that_differ_only_by_a_query_id_are_not_duplicates():
+    """Finnhub links are finnhub.io/api/news?id=...: dropping the query made 247 articles one."""
+    import datetime as dt
+
+    from alphaforge.nodes.events import _canonical_url, _select
+    from alphaforge.tools.news import NewsItem
+
+    when = dt.datetime(2026, 11, 10, 14, 0, tzinfo=dt.UTC)
+    items = [
+        NewsItem(ticker="MSFT", headline=f"Story {n}", source="Yahoo", provider="finnhub",
+                 url=f"https://finnhub.io/api/news?id={n:04x}abc", published_at=when - dt.timedelta(hours=n))
+        for n in range(5)
+    ]
+    assert len(_select(items, dt.date(2026, 11, 12))) == 5
+    # tracking parameters and fragments still do not make a new article
+    assert _canonical_url("https://Example.com/a/?utm_source=x&id=7&fbclid=y#top") == "https://example.com/a?id=7"
+    assert _canonical_url("https://example.com/a?id=7") == _canonical_url("https://example.com/a/?id=7&utm_campaign=z")
+    assert _canonical_url("https://example.com/a?id=7") != _canonical_url("https://example.com/a?id=8")
+
+
+def test_on_gemini_news_is_classified_in_one_batched_call(monkeypatch):
+    """One call per article (up to 40, eight at a time) runs past a 15-requests-a-minute quota."""
+    import datetime as dt
+    import json
+
+    from alphaforge import config, llm
+    from alphaforge.nodes import events
+    from alphaforge.tools.news import NewsItem
+
+    when = dt.datetime(2026, 11, 10, 14, 0, tzinfo=dt.UTC)
+    press = [NewsItem(ticker="MSFT", headline=f"Microsoft story {n}", summary="cloud revenue", source="Reuters",
+                      provider="finnhub", url=f"https://finnhub.io/api/news?id={n}", published_at=when)
+             for n in range(5)]
+    filing = NewsItem(ticker="MSFT", headline="MSFT: Form 8-K, items 2.02", source="SEC EDGAR", provider="sec_edgar",
+                      url="https://www.sec.gov/Archives/edgar/data/1/000000000026000001/x.htm", published_at=when)
+    calls = []
+
+    class Fake:
+        model = "fake"
+
+        def invoke(self, messages):
+            calls.append(messages[-1][1])
+            # the model answers four of the five press items, in another order
+            items = [{"index": n, "relevant": n != 3, "kind": "fact", "risk_type": "market", "material": n == 1}
+                     for n in (4, 1, 3, 0)]
+            return json.dumps({"items": items})
+
+    out = events.classify_batch([*press, filing], llm_client=Fake())
+    assert len(calls) == 1 and "[0] Focus asset: MSFT" in calls[0] and "[4]" in calls[0]
+    assert "[5]" not in calls[0]  # the filing is classified by the rules, not sent to the model
+    assert [how for _, _, how in out] == ["llm", "llm", "rules", "llm", "llm", "rules"]  # item 2 was skipped by the model
+    assert out[1][1].material is True and out[3][1].relevant is False
+    assert [i.headline for i, _, _ in out] == [i.headline for i in [*press, filing]]  # order kept
+
+    # the default path uses the batch on Gemini only; Bedrock keeps one call per item
+    monkeypatch.setattr(config, "LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(events, "classify_batch", lambda items, llm_client=None: "batched")
+    assert events.classify_all(press) == "batched"
+    assert llm.model_chain("fast") == ["gemini-3.5-flash-lite"]  # small calls never touch the 20-a-day models

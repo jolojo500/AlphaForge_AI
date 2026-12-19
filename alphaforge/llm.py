@@ -113,7 +113,10 @@ def make_llm(kind: ModelKind = "main", max_tokens: int = MAX_OUTPUT_TOKENS, thin
         from alphaforge.llm_gemini import GeminiChat
 
         return GeminiChat(
-            model_chain(kind), max_tokens=max_tokens, thinking=thinking or config.GEMINI_THINKING.get(kind, "low")
+            model_chain(kind),
+            max_tokens=max_tokens,
+            thinking=thinking or config.GEMINI_THINKING.get(kind, "low"),
+            timeout_s=config.GEMINI_TIMEOUT_S.get(kind, 300.0),
         )
     from langchain_aws import ChatBedrockConverse  # lazy: keeps imports cheap in unit tests
 

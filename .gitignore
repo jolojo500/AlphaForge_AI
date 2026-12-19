@@ -29,3 +29,7 @@ data/cache/defillama/*
 # local env variants never go to git (only .env.example is tracked)
 .env.*
 !.env.example
+
+# news fetched by live runs (provider content: not redistributed); the committed cache is SEC filings only
+data/cache/news/finnhub_*.json
+data/cache/news/search_*.json
