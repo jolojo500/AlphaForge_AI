@@ -1264,7 +1264,9 @@ def get_suitability_pdf(run_id: str, request: Request) -> Response:
     )
 
 
-@app.get("/{full_path:path}")
+# HEAD as well as GET: uptime monitors and the host's wake-up page probe the site with HEAD,
+# and a 405 there reads as "site down" although the application is serving.
+@app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
 async def spa_fallback(full_path: str):
     dist_dir = DIST_DIR.resolve()
     if not dist_dir.is_dir():

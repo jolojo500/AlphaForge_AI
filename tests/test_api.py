@@ -706,3 +706,18 @@ def test_profile_put_get_round_trip_is_versioned_with_french_summary(tmp_path):
         assert "Tranche d'âge :** 18–29 ans" in dossier.text
     finally:
         set_dossier_store_override(None)
+
+
+def test_head_on_the_site_root_is_answered(tmp_path, monkeypatch):
+    """Uptime monitors and the host's wake-up page probe with HEAD: 405 would read as down."""
+    from alphaforge.api import server
+
+    (tmp_path / "index.html").write_text("<!doctype html><title>AlphaForge</title>", encoding="utf-8")
+    monkeypatch.setattr(server, "DIST_DIR", tmp_path)
+    client = TestClient(app)
+    head = client.head("/")
+    assert head.status_code == 200
+    assert head.content == b""
+    assert head.headers["content-type"].startswith("text/html")
+    assert client.get("/").status_code == 200
+    assert client.head("/health").status_code == 200
